@@ -20,6 +20,13 @@ hooks:
     git config user.email "symphony-codex@users.noreply.github.com"
   before_run: |
     git fetch origin main --prune
+  after_run: |
+    if git diff --quiet -- .beads/interactions.jsonl; then
+      :
+    else
+      git checkout -- .beads/interactions.jsonl
+    fi
+    git status --short
 agent:
   max_concurrent_agents: 1
   max_turns: 3
@@ -64,4 +71,5 @@ Operating rules:
 5. Keep the GitHub issue updated with concise evidence.
 6. When a draft PR is open, remove the `codex:symphony-ready` label and add `codex:symphony-pr-open` so Symphony stops redispatching the same issue.
 7. If blocked by missing auth or tooling, remove `codex:symphony-ready`, add `codex:symphony-blocked`, and comment with the exact blocker.
-8. Final message must contain only completed actions, validation evidence, PR URL if created, and blockers if any.
+8. Do not run Beads or edit `.beads/*` unless the GitHub issue explicitly asks for it; GitHub Issues is the source of task state for this workflow.
+9. Final message must contain only completed actions, validation evidence, PR URL if created, and blockers if any.
