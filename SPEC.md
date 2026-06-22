@@ -173,6 +173,10 @@ Fields:
     - `id` (string or null)
     - `identifier` (string or null)
     - `state` (string or null)
+- `controls` (map)
+  - Implementation-defined normalized control metadata parsed from the tracker issue body. GitHub
+    implementations MAY use this for allowlisted usage presets, budget hints, task-vs-goal mode,
+    exact prompt text, and checkpoint policy.
 - `created_at` (timestamp or null)
 - `updated_at` (timestamp or null)
 
@@ -600,6 +604,9 @@ not require recognizing or validating extension fields unless that extension is 
 - `codex.turn_timeout_ms`: integer, default `3600000`
 - `codex.read_timeout_ms`: integer, default `5000`
 - `codex.stall_timeout_ms`: integer, default `300000`
+- `codex.usage_profiles`: optional map of implementation-defined profile names to workflow-owned
+  Codex runtime settings. Implementations MAY resolve issue `controls` against these profiles, but
+  raw tracker issue text MUST NOT be treated as an arbitrary command string.
 
 ## 7. Orchestration State Machine
 

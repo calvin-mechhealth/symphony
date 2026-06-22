@@ -47,6 +47,12 @@ defmodule SymphonyElixir.Tracker.Memory do
     :ok
   end
 
+  @spec mark_blocked(String.t(), String.t()) :: :ok | {:error, term()}
+  def mark_blocked(issue_id, reason) do
+    send_event({:memory_tracker_blocked, issue_id, reason})
+    :ok
+  end
+
   defp configured_issues do
     Application.get_env(:symphony_elixir, :memory_tracker_issues, [])
   end

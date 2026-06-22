@@ -7,7 +7,7 @@ defmodule SymphonyElixir.Orchestrator do
   require Logger
   import Bitwise, only: [<<<: 2]
 
-  alias SymphonyElixir.{AgentRunner, Config, StatusDashboard, Tracker, Workspace}
+  alias SymphonyElixir.{AgentRunner, Config, IssueControls, StatusDashboard, Tracker, Workspace}
   alias SymphonyElixir.Linear.Issue
 
   @continuation_retry_delay_ms 1_000
@@ -781,13 +781,56 @@ defmodule SymphonyElixir.Orchestrator do
     issues
     |> sort_issues_for_dispatch()
     |> Enum.reduce(state, fn issue, state_acc ->
-      if should_dispatch_issue?(issue, state_acc, active_states, terminal_states) do
+      cond do
+        invalid_issue_controls?(issue) ->
+          block_invalid_issue_controls(state_acc, issue)
+
+        should_dispatch_issue?(issue, state_acc, active_states, terminal_states) ->
         dispatch_issue(state_acc, issue)
-      else
+
+        true ->
         state_acc
       end
     end)
   end
+
+  defp invalid_issue_controls?(%Issue{controls: controls}) when is_map(controls) do
+    !IssueControls.valid?(controls)
+  end
+
+  defp invalid_issue_controls?(_issue), do: false
+
+  defp block_invalid_issue_controls(%State{} = state, %Issue{id: issue_id} = issue)
+       when is_binary(issue_id) do
+    reason = "Invalid issue controls: #{IssueControls.error_summary(issue.controls)}"
+
+    case Tracker.mark_blocked(issue_id, reason) do
+      :ok ->
+        Logger.warning("Blocked issue before dispatch: #{issue_context(issue)} reason=#{reason}")
+
+      {:error, mark_reason} ->
+        Logger.warning("Unable to mark invalid issue controls blocked for #{issue_context(issue)}: #{inspect(mark_reason)} reason=#{reason}")
+    end
+
+    blocked_entry = %{
+      issue_id: issue_id,
+      identifier: issue.identifier,
+      issue: issue,
+      worker_host: nil,
+      workspace_path: nil,
+      session_id: nil,
+      error: reason,
+      blocked_at: DateTime.utc_now()
+    }
+
+    %{
+      state
+      | claimed: MapSet.put(state.claimed, issue_id),
+        blocked: Map.put(state.blocked, issue_id, blocked_entry)
+    }
+  end
+
+  defp block_invalid_issue_controls(state, _issue), do: state
 
   defp sort_issues_for_dispatch(issues) when is_list(issues) do
     Enum.sort_by(issues, fn

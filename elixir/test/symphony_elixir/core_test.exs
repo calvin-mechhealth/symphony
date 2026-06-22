@@ -943,7 +943,7 @@ defmodule SymphonyElixir.CoreTest do
     remaining_ms = due_at_ms - System.monotonic_time(:millisecond)
     scheduler_tolerance_ms = 1_500
 
-    assert remaining_ms >= max(0, min_remaining_ms - scheduler_tolerance_ms)
+    assert remaining_ms >= min_remaining_ms - scheduler_tolerance_ms
     assert remaining_ms <= max_remaining_ms
   end
 
@@ -1878,6 +1878,87 @@ defmodule SymphonyElixir.CoreTest do
       assert String.contains?(argv_line, "--config model=\"gpt-5.5\" app-server")
       refute String.contains?(argv_line, "--ask-for-approval never")
       refute String.contains?(argv_line, "--sandbox danger-full-access")
+    after
+      File.rm_rf(test_root)
+    end
+  end
+
+  test "app server startup command supports runtime codex command override" do
+    test_root =
+      Path.join(
+        System.tmp_dir!(),
+        "symphony-elixir-app-server-runtime-args-#{System.unique_integer([:positive])}"
+      )
+
+    try do
+      workspace_root = Path.join(test_root, "workspaces")
+      workspace = Path.join(workspace_root, "MT-188")
+      codex_binary = Path.join(test_root, "fake-codex")
+      trace_file = Path.join(test_root, "codex-runtime-args.trace")
+      previous_trace = System.get_env("SYMP_TEST_CODex_TRACE")
+
+      on_exit(fn ->
+        if is_binary(previous_trace) do
+          System.put_env("SYMP_TEST_CODex_TRACE", previous_trace)
+        else
+          System.delete_env("SYMP_TEST_CODex_TRACE")
+        end
+      end)
+
+      System.put_env("SYMP_TEST_CODex_TRACE", trace_file)
+      File.mkdir_p!(workspace)
+
+      File.write!(codex_binary, """
+      #!/bin/sh
+      trace_file="${SYMP_TEST_CODex_TRACE:-/tmp/codex-runtime-args.trace}"
+      count=0
+      printf 'ARGV:%s\\n' "$*" >> "$trace_file"
+
+      while IFS= read -r _line; do
+        count=$((count + 1))
+        case "$count" in
+          1)
+            printf '%s\\n' '{"id":1,"result":{}}'
+            ;;
+          2)
+            printf '%s\\n' '{"id":2,"result":{"thread":{"id":"thread-188"}}}'
+            ;;
+          3)
+            printf '%s\\n' '{"id":3,"result":{"turn":{"id":"turn-188"}}}'
+            ;;
+          4)
+            printf '%s\\n' '{"method":"turn/completed"}'
+            exit 0
+            ;;
+          *)
+            exit 0
+            ;;
+        esac
+      done
+      """)
+
+      File.chmod!(codex_binary, 0o755)
+
+      write_workflow_file!(Workflow.workflow_file_path(),
+        workspace_root: workspace_root,
+        codex_command: "#{codex_binary} app-server"
+      )
+
+      issue = %Issue{
+        id: "issue-runtime-args",
+        identifier: "MT-188",
+        title: "Validate runtime codex args",
+        description: "Check runtime startup args override",
+        state: "In Progress",
+        url: "https://example.org/issues/MT-188",
+        labels: ["backend"]
+      }
+
+      assert {:ok, _result} =
+               AppServer.run(workspace, "Fix workspace start args", issue, codex_command: "#{codex_binary} --runtime-profile deep app-server")
+
+      trace = File.read!(trace_file)
+      assert trace =~ "ARGV:--runtime-profile deep app-server"
     after
       File.rm_rf(test_root)
     end

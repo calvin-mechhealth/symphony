@@ -73,6 +73,20 @@ defmodule SymphonyElixir.Linear.Adapter do
     end
   end
 
+  @spec mark_blocked(String.t(), String.t()) :: :ok | {:error, term()}
+  def mark_blocked(issue_id, reason) when is_binary(issue_id) and is_binary(reason) do
+    create_comment(
+      issue_id,
+      [
+        "Symphony blocked this issue before dispatch.",
+        "",
+        "Reason:",
+        reason
+      ]
+      |> Enum.join("\n")
+    )
+  end
+
   defp client_module do
     Application.get_env(:symphony_elixir, :linear_client_module, Client)
   end

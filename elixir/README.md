@@ -169,6 +169,13 @@ Notes:
   by the Codex turn sandbox.
 - `agent.max_turns` caps how many back-to-back Codex turns Symphony will run in a single agent
   invocation when a turn completes normally but the issue is still in an active state. Default: `20`.
+- GitHub issue-form control sections can request an allowlisted Codex usage preset, optional
+  positive-integer budgets, task-vs-goal mode, exact prompt text, and checkpoint policy. The issue
+  can select a profile, but workflow front matter owns the command string through
+  `codex.usage_profiles`.
+- `codex.usage_profiles` maps profile names such as `light`, `standard`, `deep`, and `max` to
+  workflow-owned settings including `command`, `max_turns`, `turn_timeout_ms`, and optional
+  `token_budget`.
 - If the Markdown body is blank, Symphony uses a default prompt template that includes the issue
   identifier, title, and body.
 - Use `hooks.after_create` to bootstrap a fresh workspace. For a Git-backed repo, you can run

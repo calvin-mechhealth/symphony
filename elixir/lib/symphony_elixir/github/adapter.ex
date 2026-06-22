@@ -22,6 +22,9 @@ defmodule SymphonyElixir.GitHub.Adapter do
   @spec update_issue_state(String.t(), String.t()) :: :ok | {:error, term()}
   def update_issue_state(issue_id, state_name), do: client_module().update_issue_state(issue_id, state_name)
 
+  @spec mark_blocked(String.t(), String.t()) :: :ok | {:error, term()}
+  def mark_blocked(issue_id, reason), do: client_module().mark_blocked(issue_id, reason)
+
   defp client_module do
     Application.get_env(:symphony_elixir, :github_client_module, Client)
   end

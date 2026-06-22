@@ -9,7 +9,13 @@ defmodule SymphonyElixir.GitHubClientTest do
         %{
           "number" => 42,
           "title" => "Wire GitHub issue dispatch",
-          "body" => "Acceptance criteria here.",
+          "body" => """
+          Acceptance criteria here.
+
+          ### Codex usage preset
+
+          Light - gpt-5.5 low, narrow docs/copy/check task
+          """,
           "state" => "open",
           "html_url" => "https://github.com/mechanistic-health/platform/issues/42",
           "labels" => [%{"name" => "Codex:Ready"}, %{"name" => "Agent-Task"}],
@@ -23,7 +29,9 @@ defmodule SymphonyElixir.GitHubClientTest do
     assert issue.id == "mechanistic-health/platform#42"
     assert issue.identifier == "mechanistic-health/platform#42"
     assert issue.title == "Wire GitHub issue dispatch"
-    assert issue.description == "Acceptance criteria here."
+    assert issue.description =~ "Acceptance criteria here."
+    assert issue.controls["codex_usage_preset"] == "light"
+    assert issue.controls["goal_mode"] == "task"
     assert issue.state == "open"
     assert issue.url == "https://github.com/mechanistic-health/platform/issues/42"
     assert issue.labels == ["codex:ready", "agent-task"]
@@ -152,6 +160,41 @@ defmodule SymphonyElixir.GitHubClientTest do
 
     assert_received {:github_comment, %{"body" => "Symphony proof"}}
     assert_received {:github_state, %{"state" => "closed"}}
+  end
+
+  test "mark_blocked comments, adds blocked label, and removes ready labels" do
+    test_pid = self()
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "github",
+      tracker_api_token: "token",
+      tracker_project_slug: nil,
+      tracker_repository: "mechanistic-health/platform",
+      tracker_required_labels: ["codex:symphony-ready"],
+      tracker_active_states: ["open"],
+      tracker_terminal_states: ["closed"]
+    )
+
+    Application.put_env(:symphony_elixir, :github_request_fun, fn
+      :post, "/repos/mechanistic-health/platform/issues/13/comments", opts ->
+        send(test_pid, {:github_comment, opts[:json]})
+        {:ok, %{status: 201, body: %{}}}
+
+      :post, "/repos/mechanistic-health/platform/issues/13/labels", opts ->
+        send(test_pid, {:github_add_labels, opts[:json]})
+        {:ok, %{status: 200, body: %{}}}
+
+      :delete, "/repos/mechanistic-health/platform/issues/13/labels/codex:symphony-ready", _opts ->
+        send(test_pid, :github_remove_ready_label)
+        {:ok, %{status: 200, body: %{}}}
+    end)
+
+    assert :ok = GitHubClient.mark_blocked("mechanistic-health/platform#13", "Invalid controls")
+
+    assert_received {:github_comment, %{"body" => body}}
+    assert body =~ "Invalid controls"
+    assert_received {:github_add_labels, %{"labels" => ["codex:symphony-blocked"]}}
+    assert_received :github_remove_ready_label
   end
 
   test "parse_issue_ref accepts full and default-repository issue references" do

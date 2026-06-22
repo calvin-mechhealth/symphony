@@ -5,7 +5,7 @@ defmodule SymphonyElixir.GitHub.Client do
 
   require Logger
 
-  alias SymphonyElixir.{Config, Linear.Issue}
+  alias SymphonyElixir.{Config, IssueControls, Linear.Issue}
 
   @api_version "2022-11-28"
   @default_endpoint "https://api.github.com"
@@ -60,6 +60,18 @@ defmodule SymphonyElixir.GitHub.Client do
       {:ok, response} -> {:error, {:github_api_status, response.status}}
       {:error, reason} -> {:error, reason}
       :error -> {:error, :invalid_github_issue_ref}
+    end
+  end
+
+  @spec mark_blocked(String.t(), String.t()) :: :ok | {:error, term()}
+  def mark_blocked(issue_id, reason) when is_binary(issue_id) and is_binary(reason) do
+    blocked_label = "codex:symphony-blocked"
+    ready_labels = Config.settings!().tracker.required_labels
+
+    with :ok <- create_comment(issue_id, blocked_comment(reason)),
+         :ok <- add_issue_labels(issue_id, [blocked_label]),
+         :ok <- remove_issue_labels(issue_id, ready_labels) do
+      :ok
     end
   end
 
@@ -204,6 +216,7 @@ defmodule SymphonyElixir.GitHub.Client do
         branch_name: nil,
         url: issue["html_url"],
         assignee_id: primary_assignee_login(issue),
+        controls: IssueControls.from_body(issue["body"]),
         blocked_by: [],
         labels: extract_labels(issue),
         assigned_to_worker: assigned_to_worker?(issue, assignee_filter),
@@ -214,6 +227,62 @@ defmodule SymphonyElixir.GitHub.Client do
   end
 
   defp normalize_issue(_issue, _repo, _assignee_filter), do: nil
+
+  defp add_issue_labels(issue_id, labels) when is_list(labels) do
+    labels = labels |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> Enum.uniq()
+
+    if labels == [] do
+      :ok
+    else
+      with {:ok, default_repo} <- configured_repository(),
+           {:ok, repo, number} <- parse_issue_ref(issue_id, default_repo),
+           {:ok, %{status: status}} when status in [200, 201] <-
+             request(:post, issue_labels_path(repo, number), json: %{"labels" => labels}) do
+        :ok
+      else
+        {:ok, response} -> {:error, {:github_api_status, response.status}}
+        {:error, reason} -> {:error, reason}
+        :error -> {:error, :invalid_github_issue_ref}
+      end
+    end
+  end
+
+  defp remove_issue_labels(issue_id, labels) when is_list(labels) do
+    labels
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> Enum.reduce_while(:ok, fn label, :ok ->
+      case remove_issue_label(issue_id, label) do
+        :ok -> {:cont, :ok}
+        {:error, {:github_api_status, 404}} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp remove_issue_label(issue_id, label) do
+    with {:ok, default_repo} <- configured_repository(),
+         {:ok, repo, number} <- parse_issue_ref(issue_id, default_repo),
+         {:ok, %{status: status}} when status in [200, 204] <-
+           request(:delete, issue_label_path(repo, number, label), params: %{}) do
+      :ok
+    else
+      {:ok, response} -> {:error, {:github_api_status, response.status}}
+      {:error, reason} -> {:error, reason}
+      :error -> {:error, :invalid_github_issue_ref}
+    end
+  end
+
+  defp blocked_comment(reason) do
+    [
+      "Symphony blocked this issue before dispatch.",
+      "",
+      "Reason:",
+      reason
+    ]
+    |> Enum.join("\n")
+  end
 
   defp issue_state_in?(%Issue{state: state}, []), do: normalize_state(state) in ["open", "closed"]
 
@@ -394,6 +463,8 @@ defmodule SymphonyElixir.GitHub.Client do
   defp issues_path(repo), do: "/repos/#{repo_path(repo)}/issues"
   defp issue_path(repo, number), do: "/repos/#{repo_path(repo)}/issues/#{number}"
   defp issue_comments_path(repo, number), do: issue_path(repo, number) <> "/comments"
+  defp issue_labels_path(repo, number), do: issue_path(repo, number) <> "/labels"
+  defp issue_label_path(repo, number, label), do: issue_labels_path(repo, number) <> "/" <> URI.encode(label)
 
   defp repo_path({owner, repo}), do: URI.encode(owner) <> "/" <> URI.encode(repo)
 

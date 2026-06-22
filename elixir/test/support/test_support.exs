@@ -72,10 +72,23 @@ defmodule SymphonyElixir.TestSupport do
   def restore_env(key, value), do: System.put_env(key, value)
 
   def stop_default_http_server do
-    case Enum.find(Supervisor.which_children(SymphonyElixir.Supervisor), fn
-           {SymphonyElixir.HttpServer, _pid, _type, _modules} -> true
-           _child -> false
-         end) do
+    supervisor = Process.whereis(SymphonyElixir.Supervisor)
+
+    if is_nil(supervisor) do
+      :ok
+    else
+      supervisor
+      |> Supervisor.which_children()
+      |> Enum.find(fn
+        {SymphonyElixir.HttpServer, _pid, _type, _modules} -> true
+        _child -> false
+      end)
+      |> stop_http_server_child()
+    end
+  end
+
+  defp stop_http_server_child(child) do
+    case child do
       {SymphonyElixir.HttpServer, pid, _type, _modules} when is_pid(pid) ->
         :ok = Supervisor.terminate_child(SymphonyElixir.Supervisor, SymphonyElixir.HttpServer)
 
@@ -118,6 +131,7 @@ defmodule SymphonyElixir.TestSupport do
           codex_turn_timeout_ms: 3_600_000,
           codex_read_timeout_ms: 5_000,
           codex_stall_timeout_ms: 300_000,
+          codex_usage_profiles: %{},
           hook_after_create: nil,
           hook_before_run: nil,
           hook_after_run: nil,
@@ -157,6 +171,7 @@ defmodule SymphonyElixir.TestSupport do
     codex_turn_timeout_ms = Keyword.get(config, :codex_turn_timeout_ms)
     codex_read_timeout_ms = Keyword.get(config, :codex_read_timeout_ms)
     codex_stall_timeout_ms = Keyword.get(config, :codex_stall_timeout_ms)
+    codex_usage_profiles = Keyword.get(config, :codex_usage_profiles)
     hook_after_create = Keyword.get(config, :hook_after_create)
     hook_before_run = Keyword.get(config, :hook_before_run)
     hook_after_run = Keyword.get(config, :hook_after_run)
@@ -200,6 +215,7 @@ defmodule SymphonyElixir.TestSupport do
         "  turn_timeout_ms: #{yaml_value(codex_turn_timeout_ms)}",
         "  read_timeout_ms: #{yaml_value(codex_read_timeout_ms)}",
         "  stall_timeout_ms: #{yaml_value(codex_stall_timeout_ms)}",
+        "  usage_profiles: #{yaml_value(codex_usage_profiles)}",
         hooks_yaml(hook_after_create, hook_before_run, hook_after_run, hook_before_remove, hook_timeout_ms),
         observability_yaml(observability_enabled, observability_refresh_ms, observability_render_interval_ms),
         server_yaml(server_port, server_host),
