@@ -115,23 +115,54 @@ defmodule SymphonyElixir.Config do
   end
 
   defp validate_semantics(settings) do
-    cond do
-      is_nil(settings.tracker.kind) ->
-        {:error, :missing_tracker_kind}
-
-      settings.tracker.kind not in ["linear", "memory"] ->
-        {:error, {:unsupported_tracker_kind, settings.tracker.kind}}
-
-      settings.tracker.kind == "linear" and not is_binary(settings.tracker.api_key) ->
-        {:error, :missing_linear_api_token}
-
-      settings.tracker.kind == "linear" and not is_binary(settings.tracker.project_slug) ->
-        {:error, :missing_linear_project_slug}
-
-      true ->
-        :ok
-    end
+    [
+      &validate_tracker_kind/1,
+      &validate_linear_tracker/1,
+      &validate_github_tracker/1
+    ]
+    |> Enum.reduce_while(:ok, fn validate, :ok ->
+      case validate.(settings.tracker) do
+        :ok -> {:cont, :ok}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
   end
+
+  defp validate_tracker_kind(%{kind: nil}), do: {:error, :missing_tracker_kind}
+
+  defp validate_tracker_kind(%{kind: kind}) when kind not in ["github", "linear", "memory"] do
+    {:error, {:unsupported_tracker_kind, kind}}
+  end
+
+  defp validate_tracker_kind(_tracker), do: :ok
+
+  defp validate_linear_tracker(%{kind: "linear", api_key: api_key}) when not is_binary(api_key) do
+    {:error, :missing_linear_api_token}
+  end
+
+  defp validate_linear_tracker(%{kind: "linear", project_slug: project_slug}) when not is_binary(project_slug) do
+    {:error, :missing_linear_project_slug}
+  end
+
+  defp validate_linear_tracker(_tracker), do: :ok
+
+  defp validate_github_tracker(%{kind: "github", api_key: api_key}) when not is_binary(api_key) do
+    {:error, :missing_github_api_token}
+  end
+
+  defp validate_github_tracker(%{kind: "github", repository: repository}) do
+    if valid_github_repository?(repository), do: :ok, else: {:error, :missing_github_repository}
+  end
+
+  defp validate_github_tracker(_tracker), do: :ok
+
+  defp valid_github_repository?(repository) when is_binary(repository) do
+    repository
+    |> String.trim()
+    |> String.match?(~r/^[^\/\s]+\/[^\/\s]+$/)
+  end
+
+  defp valid_github_repository?(_repository), do: false
 
   defp format_config_error(reason) do
     case reason do

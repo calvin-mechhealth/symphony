@@ -1178,6 +1178,23 @@ Important:
 A non-Linear implementation MAY change transport details, but the normalized outputs MUST match the
 domain model in Section 4.
 
+### 11.2.1 Query Semantics (GitHub Issues Extension)
+
+GitHub-specific requirements for `tracker.kind == "github"`:
+
+- `tracker.kind == "github"`
+- REST endpoint defaults to `https://api.github.com`
+- Auth token is read from `tracker.api_key`, `GITHUB_TOKEN`, or `GH_TOKEN` and sent as a bearer token
+- `tracker.repository` maps to GitHub `owner/repo`
+- Candidate issue query polls `/repos/{owner}/{repo}/issues` and excludes pull requests
+- GitHub issue `open` / `closed` maps to normalized issue `state`
+- Candidate and issue-state refresh queries include issue labels. Required label filtering happens
+  after normalization so refresh can observe label removal and stop or release existing work.
+- Issue-state refresh accepts normalized identifiers of the form `owner/repo#number`
+- Pagination REQUIRED for candidate issues
+- Page size default: `100`
+- Network timeout: `30000 ms`
+
 ### 11.3 Normalization Rules
 
 Candidate issue normalization SHOULD produce fields listed in Section 4.1.1.
@@ -2113,7 +2130,7 @@ Use the same validation profiles as Section 17:
   implementation details.
 - TODO: Add first-class tracker write APIs (comments/state transitions) in the orchestrator instead
   of only via agent tools.
-- TODO: Add pluggable issue tracker adapters beyond Linear.
+- TODO: Continue hardening pluggable issue tracker adapters beyond Linear and GitHub Issues.
 
 ### 18.3 Operational Validation Before Production (RECOMMENDED)
 
